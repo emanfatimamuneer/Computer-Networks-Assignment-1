@@ -1,0 +1,261 @@
+# Computer Networks — Assignment 1
+### C++ Network Programming | TCP, HTTP, Socket APIs & Concurrent Servers
+
+This repository brings together the Assignment 1 network-programming exercises. The projects build progressively from a basic TCP client–server exchange to HTTP file serving, TCP message framing, and servers that manage multiple clients.
+
+---
+
+## Project Overview
+
+| # | Project | Main concept | What it does |
+|---|---|---|---|
+| 01 | **Daytime Server & Client** | TCP basics | Sends the current date and time from a server to a connected client. |
+| 02 | **Portable Socket Layer** | Reusable socket API | Provides a shared Windows/Linux networking layer for the TCP projects. |
+| 03 | **Echo Server & Client** | TCP send/receive | Returns each message to the client that sent it. |
+| 04 | **Web Server** | HTTP over TCP | Serves static HTML and CSS files from a local `www` directory. |
+| 05 | **Message Framing** | TCP message boundaries | Uses a length prefix so each message can be identified and received separately. |
+| 06 | **Multithreaded Server** | Thread-based concurrency | Uses a separate thread for each connected client, allowing simultaneous clients. |
+| 07 | **Select Server** | I/O multiplexing | Monitors the listening socket and multiple client sockets in one event loop. |
+
+---
+
+## 01 — Daytime Server & Client
+
+A basic TCP client–server exercise. The server listens on port **1313** and sends the current date and time when a client connects. The client connects, receives the data, and displays it.
+
+**Source files**
+- `Daytime_server.cpp` — listens for connections and sends the current date and time.
+- `Daytime_client.cpp` — connects to the server and displays the received time.
+
+**Build and run — Windows / MinGW**
+```powershell
+g++ -std=c++17 Daytime_server.cpp -o daytime_server.exe -lws2_32
+.\daytime_server.exe
+```
+
+In a second terminal:
+```powershell
+g++ -std=c++17 -o daytime_client.exe Daytime_client.cpp -lws2_32
+.\daytime_client.exe 127.0.0.1 1313
+```
+
+**Testing covered:** connection through `127.0.0.1` and `localhost`, successful date/time reception, and client behaviour when the server is stopped.
+
+---
+
+## 02 — Portable Socket Layer
+
+A reusable C++ networking layer that hides platform-specific socket differences between **Windows and Linux**. The shared header centralizes socket setup and communication so individual projects do not need to repeat low-level platform handling.
+
+**Key capabilities**
+- Network runtime initialization and cleanup.
+- RAII-based socket ownership and cleanup.
+- TCP listening and client connection helpers.
+- `send_all()`, `recv_all()`, and `recv_some()` for data transmission.
+- Windows and Linux compatibility.
+
+**Files**
+- `net.hpp` — shared socket-layer implementation.
+- `test_net.cpp` — runtime initialization test.
+- `test_server.cpp` — TCP server test.
+- `test_client.cpp` — TCP client test.
+
+**Build**
+```bash
+g++ -std=c++17 -Wall -Wextra test_server.cpp -o test_server.exe -lws2_32
+g++ -std=c++17 -Wall -Wextra test_client.cpp -o test_client.exe -lws2_32
+```
+
+Run the server first, then run the client in a separate terminal. The supplied README reports successful local testing on Windows with MinGW g++.
+
+---
+
+## 03 — Echo Server & Client
+
+Demonstrates a straightforward TCP exchange: the server sends back the same bytes it receives. The client reads a line from the keyboard, sends it, receives the reply, and displays it with the `Echo:` label.
+
+**Files**
+- `echo_server.cpp` — accepts a client and echoes received data.
+- `echo_client.cpp` — sends keyboard-entered lines and displays the returned text.
+- `net.hpp` — provides the shared connection and send/receive helpers.
+- `Screenshots/` — stores execution evidence.
+
+**How the client works**
+1. Connects to the host and port (defaults: `127.0.0.1` and `5000`).
+2. Reads a line and appends a newline.
+3. Sends the line using `send_all()`.
+4. Receives the same number of bytes using `recv_all()`.
+5. Prints the reply with the `Echo:` prefix.
+
+**Build — Windows / MinGW**
+```powershell
+g++ -std=c++17 -Wall -Wextra echo_server.cpp -o echo_server.exe -lws2_32
+g++ -std=c++17 -Wall -Wextra echo_client.cpp -o echo_client.exe -lws2_32
+```
+
+**Run:** start the server on port `5000`, then connect the client:
+```powershell
+.\echo_server.exe 5000
+.\echo_client.exe 127.0.0.1 5000
+```
+
+On Windows, finish client input with `Ctrl+Z`, then press `Enter`. The `Echo:` prefix is added by the client for display; it is not part of the server's reply. The client is also used to test the multithreaded server.
+
+---
+
+## 04 — C++ Web Server
+
+A small static HTTP server that listens over TCP on port **8080** and serves web content from the `www` directory.
+
+**Project files**
+- `web_server.cpp` — HTTP server implementation.
+- `net.hpp` — socket functions.
+- `www/index.html` — home page.
+- `www/about.html` — about page.
+- `www/style.css` — page styling.
+- `Testing_Screenshots_and_explanation.pdf` — build and test evidence.
+
+Keep the `www` directory in the server's working directory and use `index.html` as the home page.
+
+**Run in Visual Studio**
+1. Open the `NetLab` solution and select `WebServer` as the startup project.
+2. Set the C++ language standard to **ISO C++17**.
+3. Set Debugging → Command Arguments to `8080 www`.
+4. Set the working directory to the folder containing `www`.
+5. Build the solution and start without debugging (`Ctrl+F5`).
+6. Open `http://localhost:8080/` in a browser.
+
+**HTTP tests**
+```powershell
+curl.exe -i http://localhost:8080/
+curl.exe -I http://localhost:8080/about.html
+curl.exe -i http://localhost:8080/nothing
+curl.exe -i -X POST http://localhost:8080/
+curl.exe -v http://localhost:8080/style.css
+curl.exe -i --path-as-is "http://localhost:8080/%2e%2e/web_server.cpp"
+```
+
+The documented expected status codes, in the same order, are **200, 200, 404, 405, 200, and 400**. A raw HTTP request can also be sent with PowerShell's built-in `.NET TcpClient`, without Ncat.
+
+**Scope:** this is a local learning server. It handles one client at a time and one request per connection. Files placed in `www` are served to clients that can reach the server, so private files should not be stored there.
+
+---
+
+## 05 — Message Framing
+
+Shows why application-level message framing is needed with TCP. TCP delivers a continuous byte stream; it does not preserve the boundaries between separate messages. This project uses **length-prefixed messages**.
+
+**Files**
+- `frame_server.cpp` — receives framed messages and replies in uppercase.
+- `frame_client.cpp` — sends multiple messages and prints the replies.
+- `net.hpp` — provides `send_msg()` and `recv_msg()`.
+
+**Framing process**
+1. The sender converts the message length to network byte order with `htonl`.
+2. It sends the four-byte length followed by the message data.
+3. The receiver reads the four-byte length, converts it with `ntohl`, then reads exactly that many bytes.
+4. A **1 MB `MAX_MSG` limit** rejects oversized messages.
+
+**Build**
+```powershell
+g++ -std=c++17 -Wall -Wextra frame_server.cpp -o frame_server.exe -lws2_32
+g++ -std=c++17 -Wall -Wextra frame_client.cpp -o frame_client.exe -lws2_32
+```
+
+**Run — separate terminals**
+```powershell
+.\frame_server.exe 5001
+```
+```powershell
+.\frame_client.exe 127.0.0.1 5001 one two three
+```
+
+**Documented result**
+```text
+Reply: ONE
+Reply: TWO
+Reply: THREE
+```
+The server reports message sizes of 3, 3, and 5 bytes respectively.
+
+---
+
+## 06 — Multithreaded Server
+
+Extends the echo-server model to handle multiple clients at the same time. The server creates a dedicated thread for each accepted client; each thread echoes data to its own client.
+
+**Files**
+- `thread_server.cpp` — multithreaded echo server.
+- `echo_client.cpp` — client used for testing.
+- `net.hpp` — shared socket functions.
+- `Screenshots/` — server and two-client test evidence.
+
+**Concurrency design**
+- `accept()` creates a socket for each new connection.
+- `std::move` transfers the socket to a new `serve_client` thread.
+- `detach()` allows the client thread to finish independently.
+- `std::mutex` (`g_log`) prevents concurrent log messages from mixing.
+- `std::atomic<int>` (`g_active`) tracks the number of active clients safely.
+
+**Build**
+```powershell
+g++ -std=c++17 -Wall -Wextra thread_server.cpp -o thread_server.exe -lws2_32
+g++ -std=c++17 -Wall -Wextra echo_client.cpp -o echo_client.exe -lws2_32
+```
+
+**Run — three terminals**
+```powershell
+.\thread_server.exe 5000
+```
+Run this client command in each of two other terminals:
+```powershell
+.\echo_client.exe 127.0.0.1 5000
+```
+
+Both clients can send messages and receive their own echoes. The server output tracks connections, disconnections, and active-client count.
+
+**Trade-off:** one thread per client is straightforward for a small number of clients, but thousands of clients can increase memory use and thread context-switching overhead.
+
+---
+
+## 07 — Select Server
+
+A TCP echo server that uses the `select()` system call to monitor the listening socket and multiple connected client sockets in a single event loop.
+
+**How it works**
+1. `net::Runtime` initializes networking.
+2. `net::tcp_listen(port)` creates the listening socket.
+3. `FD_ZERO()` and `FD_SET()` prepare the socket set.
+4. `select()` waits for readable sockets.
+5. `accept()` adds new client sockets to the clients collection.
+6. `net::recv_some()` reads data from ready clients.
+7. `net::send_all()` echoes the data to the same client.
+8. Disconnected or failed client sockets are removed.
+
+**Build and run — Windows / MinGW**
+```powershell
+g++ -std=c++17 -Wall -Wextra -o select_server.exe select_server.cpp -lws2_32
+.\select_server.exe 5000
+```
+
+Expected startup message:
+```text
+Select Server started on port 5000
+```
+
+**Testing documented:** two separate PowerShell TCP clients connected to `127.0.0.1:5000`. Both sent messages and received their respective echoes successfully. The README includes screenshots for compilation, server execution, both clients, and client testing.
+
+---
+
+## Common Build Details
+
+- **Language:** C++
+- **C++ standard:** C++17
+- **Windows compiler used in the project instructions:** MinGW g++
+- **Winsock link flag:** `-lws2_32`
+- Build each program from the directory containing its source files.
+- For client–server tests, start the server before launching the client in a separate terminal.
+
+## Concepts Demonstrated
+
+TCP connections · IP addresses and ports · Socket lifecycle · Reliable data transmission · Cross-platform socket handling · HTTP request/response · Static file serving · Length-prefixed framing · Multithreading · Mutexes and atomics · I/O multiplexing with `select()`
